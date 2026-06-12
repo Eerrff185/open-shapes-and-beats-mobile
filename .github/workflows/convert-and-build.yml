@@ -1,0 +1,79 @@
+name: Unity Mobile Port Workflow
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch: # Permite disparar manualmente pela aba Actions do GitHub
+
+env:
+  UNITY_VERSION: "6000.0.41f1" # Versão especificada no seu Readme
+
+jobs:
+  # ----------------------------------------------------
+  # ESTÁGIO 1: Validação do Código e Testes (Garante que o PC Build não está quebrado)
+  # ----------------------------------------------------
+  validate-and-test:
+    name: 🧪 Step 1 - Code Validation & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Library Folder
+        uses: actions/cache@v3
+        with:
+          path: Library
+          key: Library-Test-${{ github.sha }}
+          restore-keys: Library-Test-
+
+      # Roda testes (se houverem) ou apenas valida se o compilador do Unity não acha erros de sintaxe
+      - name: Run Editor Tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+  # ----------------------------------------------------
+  # ESTÁGIO 2: Conversão e Compilação para Android (Só roda se o Estágio 1 passar)
+  # ----------------------------------------------------
+  build-android:
+    name: 🤖 Step 2 - Platform Convert & Build APK
+    runs-on: ubuntu-latest
+    needs: validate-and-test # <--- A mágica da divisão de steps acontece aqui
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library (Android Target)
+        uses: actions/cache@v3
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**') }}
+          restore-keys: Library-Android-
+
+      # Dispara a Unity em modo "headless" chamando o script que criamos no Passo 1
+      - name: Convert Platform & Build
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          targetPlatform: Android
+          customParameters: -executeMethod BuildPipelineMobile.PrepareAndBuildAndroid
+
+      # Exporta o APK gerado na nuvem para você poder baixar diretamente na aba do commit
+      - name: Upload APK Download Link
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenShapesAndBeats-Android-Build
+          path: build/Android/OpenShapesAndBeats.apk
